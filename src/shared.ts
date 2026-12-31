@@ -17,7 +17,7 @@ export interface Receipt {
 export interface State {
   profile: Profile | null; raffle: Raffle | null; tickets: Ticket[]; reservations: Reservation[];
   receipts: Receipt[]; sellers: Profile[]; profiles: Profile[]; raffles: Raffle[];
-  settings: { whatsapp: string }; integrations: { mercadoPago: boolean; mail: boolean; liveMode: boolean };
+  settings: { whatsapp: string }; integrations: { mercadoPago: boolean; mpNeedsWebhookSecret?: boolean; mail: boolean; liveMode: boolean };
   summary: { cash_cents: number; mp_cents: number; reserved: number; paid: number };
   incidents: { id: string; kind: string; created_at: string; resolved_at: string | null }[];
   server_now: string;

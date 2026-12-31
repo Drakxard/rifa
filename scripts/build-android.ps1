@@ -38,5 +38,7 @@ try {
     & .\gradlew.bat assembleRelease --console=plain
     if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación Android.' }
 } finally { Pop-Location }
-Copy-Item -LiteralPath 'android/app/build/outputs/apk/release/app-release.apk' -Destination 'artifacts/rifa-1.0.0.apk' -Force
-Get-FileHash -LiteralPath 'artifacts/rifa-1.0.0.apk' -Algorithm SHA256 | Select-Object Hash,Path
+$taskVersion = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+$taskApk = "artifacts/rifa-$taskVersion.apk"
+Copy-Item -LiteralPath 'android/app/build/outputs/apk/release/app-release.apk' -Destination $taskApk -Force
+Get-FileHash -LiteralPath $taskApk -Algorithm SHA256 | Select-Object Hash,Path

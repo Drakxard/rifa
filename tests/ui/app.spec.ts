@@ -1,6 +1,17 @@
 import { test,expect } from '@playwright/test';
 import { initialState,mockServer,users } from './fixtures';
 
+test('credenciales importadas permiten completar solo la firma del webhook',async({page,context})=>{
+  const shared=initialState();shared.integrations.mercadoPago=false;shared.integrations.mpNeedsWebhookSecret=true;
+  const {calls}=await mockServer(context,'admin',shared);await page.goto('/');
+  await page.getByRole('button',{name:'Configuración',exact:true}).click();await page.getByRole('button',{name:'Configurar Mercado Pago',exact:true}).click();
+  await expect(page.getByLabel('Access Token',{exact:true})).toHaveCount(0);
+  await page.getByLabel('Clave de firma del webhook',{exact:true}).fill('complete-private-webhook-signature');
+  await page.getByRole('button',{name:'Guardar conexión',exact:true}).click();
+  await expect(page.getByLabel('Clave de firma del webhook',{exact:true})).toHaveCount(0);
+  expect(calls.find(c=>c.action==='configure_integration')?.data).toEqual({provider:'mercadopago',webhook_secret:'complete-private-webhook-signature'});
+});
+
 test('admin configura Mercado Pago desde la app sin volver a mostrar las claves',async({page,context})=>{
   const {calls}=await mockServer(context,'admin');await page.goto('/');
   await page.getByRole('button',{name:'Configuración',exact:true}).click();

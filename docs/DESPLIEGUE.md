@@ -30,6 +30,8 @@ La integración aporta DATABASE_URL. Añadir APP_URL con la URL estable HTTPS, C
 
 El admin configura Mercado Pago y SMTP desde la tuerca de la app. La API cifra las credenciales con AES-256-GCM antes de guardarlas en Neon; CONFIG_ENCRYPTION_KEY permanece en Vercel y debe conservarse para poder leerlas. Las claves guardadas no se devuelven a los celulares. Las variables de entorno MP_* y SMTP_* siguen funcionando como alternativa. No se cambia la cuenta de Mercado Pago mientras existan cobros pendientes o incidencias sin resolver.
 
+La configuración de Mercado Pago admite importación de token/receptor en modo de prueba y completar la firma después. Sin la firma no habilita checkout. Las actualizaciones parciales conservan las claves existentes y usan comparación del valor anterior para rechazar cambios concurrentes. Se rechazan claves enmascaradas. El plugin oficial puede registrar el webhook pero devuelve su firma oculta: revelarla en el panel y cargarla desde la APK.
+
 ```powershell
 npx vercel --prod
 ```

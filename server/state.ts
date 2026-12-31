@@ -38,7 +38,7 @@ export async function getState(client: Database, actor?: string): Promise<State>
   const summary = staff && raffle ? check(await client.rpc('rifa_summary',{ p_raffle: raffle.id })) : { cash_cents:0, mp_cents:0, reserved:0, paid:0 };
   return {
     profile, raffle, tickets, reservations, receipts, sellers, profiles, raffles,
-    settings:check(settingsResult), integrations:{ mercadoPago:mpConfigured(), mail:mailConfigured(), liveMode:setting('MP_LIVE_MODE')==='true' },
+    settings:check(settingsResult), integrations:{ mercadoPago:mpConfigured(), mpNeedsWebhookSecret:Boolean(setting('MP_ACCESS_TOKEN')&&setting('MP_COLLECTOR_ID')&&!setting('MP_WEBHOOK_SECRET')), mail:mailConfigured(), liveMode:setting('MP_LIVE_MODE')==='true' },
     summary, incidents, server_now:new Date().toISOString(),
   };
 }

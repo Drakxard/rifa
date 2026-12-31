@@ -11,6 +11,7 @@ beforeAll(async()=>{
   pg=new PGlite();const source=await readFile(new URL('../db/migrations/001_rifa.sql',import.meta.url),'utf8');
   await pg.exec(source.replace('create extension if not exists pgcrypto;',''));
   await pg.exec(await readFile(new URL('../db/migrations/002_integrations.sql',import.meta.url),'utf8'));
+  await pg.exec(await readFile(new URL('../db/migrations/003_configuration_updates.sql',import.meta.url),'utf8'));
   process.env.CONFIG_ENCRYPTION_KEY='ab'.repeat(32);
   client=new Database(async(text,params=[]) => (await pg.query(text,params)).rows as Record<string,any>[]);
   await client.execute("insert into profiles(id,first_name,last_name,role) values($1,'Admin','Prueba','admin')",[adminId]);
@@ -42,6 +43,14 @@ it('solo el admin guarda conexiones; las claves quedan cifradas y el contexto se
   const original=process.env.SMTP_HOST;
   expect(await withConfiguration(client,async()=>setting('SMTP_HOST'))).toBe('smtp.example.com');
   expect(process.env.SMTP_HOST).toBe(original);expect(setting('SMTP_HOST')).toBe(original);
+});
+it('importa credenciales sin firma y la completa sin devolver ni perder las claves guardadas',async()=>{
+  await configureIntegration(client,adminId,{provider:'mercadopago',access_token:'test-private-token',collector_id:'12345',live_mode:false});
+  expect(await withConfiguration(client,async()=>Boolean(setting('MP_WEBHOOK_SECRET')))).toBe(false);
+  await configureIntegration(client,adminId,{provider:'mercadopago',webhook_secret:'test-private-signature'});
+  expect(await withConfiguration(client,async()=>[setting('MP_ACCESS_TOKEN'),setting('MP_WEBHOOK_SECRET'),setting('MP_COLLECTOR_ID'),setting('MP_LIVE_MODE')])).toEqual(['test-private-token','test-private-signature','12345','false']);
+  await expect(configureIntegration(client,adminId,{provider:'mercadopago',webhook_secret:'abc1234********'})).rejects.toThrow();
+  await expect(client.execute('select rifa_configure($1::uuid,$2,$3,$4)',[adminId,'mercadopago','ignored','stale-ciphertext'])).rejects.toThrow('Otra sesión');
 });
 it('no cambia el receptor durante un checkout y la lease evita creaciones simultáneas',async()=>{
   const {session}=await registration(client,'Compra','Checkout');const buyer=await authenticate(client,session.access_token);

@@ -4,7 +4,8 @@ Set-Location -LiteralPath $taskRoot
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-$taskOutput = Join-Path $taskRoot 'artifacts/rifa-proyecto-1.0.0.zip'
+$taskVersion = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+$taskOutput = Join-Path $taskRoot "artifacts/rifa-proyecto-$taskVersion.zip"
 $taskFiles = @(& git ls-files --cached --others --exclude-standard) | Sort-Object -Unique
 $taskStream = [System.IO.File]::Open($taskOutput,[System.IO.FileMode]::Create)
 $taskArchive = New-Object System.IO.Compression.ZipArchive($taskStream,[System.IO.Compression.ZipArchiveMode]::Create)
