@@ -1,0 +1,79 @@
+# Servidor y APK con Neon
+
+La APK de prueba se conecta directamente a https://rifa-celulares-theta.vercel.app. Los usuarios operan desde Android; Vercel y Neon son la infraestructura compartida.
+
+## Crear otro entorno
+
+1. Crear un proyecto Vercel y una base Neon Free en São Paulo (gru1), con autenticación administrada desactivada. La app implementa las identidades de instalación y el admin en su API.
+2. Conectar la base al proyecto desde Storage o con la CLI autorizada:
+
+```powershell
+npx vercel login
+npx vercel link
+npx vercel install neon --name rifa-neon --billing-plan free_v3 --meta region=gru1 --meta auth=false --meta realtime=false
+```
+
+3. La integración aporta DATABASE_URL privada y DATABASE_URL_UNPOOLED para migraciones. Preparar .env.local a partir del ejemplo sin sobrescribir las variables descargadas. Usar Node 24.
+
+```powershell
+npm ci
+npm run db:migrate
+npm run admin:seed
+node --import tsx scripts/prepare-env.ts https://TU-PROYECTO.vercel.app
+```
+
+La migración está en db/migrations/001_rifa.sql. El admin se crea una vez; repetir el script conserva su contraseña. ADMIN_PASSWORD solo se utiliza al sembrar. Los dispositivos nunca reciben la conexión de Neon. Tablas privadas sin permisos públicos; todas las consultas pasan por la API autenticada. Las funciones mutadoras validan roles y serializan sus transacciones mediante un bloqueo de PostgreSQL.
+
+## Variables en Vercel
+
+La integración aporta DATABASE_URL. Añadir APP_URL con la URL estable HTTPS, CRON_SECRET aleatorio, CONFIG_ENCRYPTION_KEY (32 bytes en hexadecimal) y MP_LIVE_MODE=false. `prepare-env.ts` genera y conserva esas claves en .env.local. No usar el prefijo VITE_ para claves privadas. No subir ADMIN_PASSWORD ni la conexión sin pool a la APK.
+
+El admin configura Mercado Pago y SMTP desde la tuerca de la app. La API cifra las credenciales con AES-256-GCM antes de guardarlas en Neon; CONFIG_ENCRYPTION_KEY permanece en Vercel y debe conservarse para poder leerlas. Las claves guardadas no se devuelven a los celulares. Las variables de entorno MP_* y SMTP_* siguen funcionando como alternativa. No se cambia la cuenta de Mercado Pago mientras existan cobros pendientes o incidencias sin resolver.
+
+```powershell
+npx vercel --prod
+```
+
+GET /api?action=health debe devolver configured: true y database: neon. La API debe ser pública sin la pantalla de login de Vercel, pues usa sus propias sesiones. No entrega claves de la base.
+
+La sincronización consulta /api?action=signal cada 2,5 segundos con la app visible; la respuesta solo incluye una revisión. Ante cambios se consulta el estado filtrado por rol. La app actualiza antes de permitir operar tras recuperar conexión. Los tokens se guardan cifrados en Android Keystore; entrar/salir de admin conserva la identidad del celular.
+
+## Mercado Pago
+
+Crear una aplicación Checkout Pro en la cuenta receptora. Configurar su Access Token y el identificador de esa cuenta (`MP_COLLECTOR_ID`) en el servidor.
+
+En Webhooks, seleccionar **Pagos** e ingresar:
+
+```text
+https://TU-PROYECTO.vercel.app/api?action=webhook
+```
+
+Copiar la firma a `MP_WEBHOOK_SECRET`. Probar primero con las cuentas y procedimiento oficiales del entorno de prueba (`MP_LIVE_MODE=false`). Para cobrar con cuenta y credenciales reales, configurar `MP_LIVE_MODE=true` y verificar el receptor antes de cobrar.
+
+La preferencia usa una referencia UUID interna, precio del servidor y vencimiento de 15 minutos. El comprador paga en navegador seguro; la app no recibe datos de tarjetas.
+
+El webhook verifica su firma, consulta `/v1/payments/{id}` y valida estado, referencia, importe completo, ARS, receptor y entorno. El retorno `?status=approved` no acredita una compra. Un webhook repetido no crea otra venta.
+
+Se excluyen los medios offline de pago diferido y se solicita flujo binario para reducir pagos tardíos. Si el proveedor informa pendiente, se mantiene el bloqueo hasta conciliar. Pagos tardíos, cobros duplicados, reembolsos y contracargos generan incidencias; no se reasignan números ni se reembolsa automáticamente.
+
+## Correo y mantenimiento
+
+Configurar SMTP con TLS: puerto 465 y `SMTP_SECURE=true`, o 587 con `SMTP_SECURE=false` y STARTTLS. Nunca deshabilitar la validación de certificados.
+
+Agregar correo genera una tarea de envío después de acreditar. Falta de SMTP o errores no alteran el pago. Se reintenta con espera creciente. Puede repetirse una entrega si el servidor cae entre enviarla y registrar su resultado; el comprobante conserva un identificador estable.
+
+Configurar `CRON_SECRET` aleatorio en Vercel. `vercel.json` contiene un cron diario a las 06:00 UTC, compatible con Hobby. La ruta acepta GET o POST con `Authorization: Bearer CRON_SECRET`.
+
+Cada consulta y operación aplica los vencimientos en PostgreSQL. Con actividad, el servidor obtiene una lease de un minuto y ejecuta conciliaciones y reintentos de correo mediante `waitUntil`. Los webhooks funcionan con las apps cerradas y disparan ese mantenimiento.
+
+No se promete conciliación cada minuto sin actividad: Vercel Hobby admite cron una vez al día. Los pagos inciertos mantienen bloqueados sus números hasta verificar el proveedor. Para una frecuencia garantizada independiente de actividad, conectar un programador externo autenticado a la misma ruta. Las reservas comunes vencidas se liberan antes de la próxima consulta u operación sin esperar al cron.
+
+## APK conectada
+
+La URL puede ingresarse en el primer inicio. Para incorporarla directamente:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1 -ApiUrl https://TU-PROYECTO.vercel.app
+```
+
+Compartir solo la APK; guardar privadamente `signing/` y `.env.local`. Los planes gratuitos tienen límites y pueden pausar proyectos inactivos. No se habilitan cargos automáticamente.

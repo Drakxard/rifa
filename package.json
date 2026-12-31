@@ -1,0 +1,52 @@
+{
+  "name": "rifa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "test:ui": "playwright test",
+    "android:sync": "npm run build && cap sync android",
+    "android:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-android.ps1",
+    "admin:seed": "node --env-file=.env.local --import tsx scripts/seed-admin.ts",
+    "db:migrate": "node --env-file=.env.local --import tsx scripts/migrate.ts"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "^9.0.0",
+    "@capacitor/browser": "^9.0.0",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/network": "^9.0.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/functions": "^4.0.10",
+    "lucide-react": "^0.562.0",
+    "nodemailer": "^11.4.1",
+    "postgres": "^3.4.7",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1",
+    "@electric-sql/pglite": "^0.3.14",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0",
+    "vitest": "^4.0.16"
+  },
+  "allowScripts": {
+    "esbuild@0.27.0": true,
+    "esbuild@0.28.2": true
+  }
+}

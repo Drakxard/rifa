@@ -1,0 +1,20 @@
+import { readFile,writeFile,mkdir } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { parseEnv } from 'node:util';
+
+const base=process.argv[2];
+if(!base||new URL(base).protocol!=='https:')throw new Error('Indicá la URL HTTPS de producción.');
+const load=async(path:string)=>parseEnv(await readFile(path,'utf8').catch(()=>''));
+const values=await load('.env.local');
+values.APP_URL=new URL(base).origin;
+values.DATABASE_URL=values.DATABASE_URL||values.POSTGRES_URL||'';
+values.ADMIN_PASSWORD=values.ADMIN_PASSWORD||'admin';
+values.CRON_SECRET=values.CRON_SECRET||randomBytes(32).toString('hex');
+values.CONFIG_ENCRYPTION_KEY=values.CONFIG_ENCRYPTION_KEY||randomBytes(32).toString('hex');
+values.MP_LIVE_MODE=values.MP_LIVE_MODE||'false';
+for(const key of Object.keys(values))if(key.startsWith('SUPABASE_')||['ADMIN_AUTH_EMAIL','ADMIN_LOGIN_PEPPER','MAINTENANCE_SECRET'].includes(key))delete values[key];
+await writeFile('.env.local',Object.entries(values).map(([key,value])=>`${key}=${JSON.stringify(value)}`).join('\n')+'\n');
+const serverKeys=['APP_URL','DATABASE_URL','CRON_SECRET','CONFIG_ENCRYPTION_KEY','MP_ACCESS_TOKEN','MP_WEBHOOK_SECRET','MP_COLLECTOR_ID','MP_LIVE_MODE','SMTP_HOST','SMTP_PORT','SMTP_SECURE','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'];
+await mkdir('.tools',{recursive:true});
+await writeFile('.tools/production-env.json',JSON.stringify(serverKeys.filter(key=>values[key]).map(key=>({key,value:values[key],type:'encrypted',target:['production','development']}))));
+console.log(`Configuración privada preparada. Neon: ${values.DATABASE_URL?'disponible':'pendiente'}. No se imprimieron credenciales.`);

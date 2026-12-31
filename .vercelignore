@@ -1,0 +1,11 @@
+.git
+.tools
+android
+signing
+artifacts
+node_modules
+test-results
+playwright-report
+coverage
+.env*
+!public/descargas/*.apk
