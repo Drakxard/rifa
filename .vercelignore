@@ -4,8 +4,10 @@ android
 signing
 artifacts
 node_modules
+dist
 test-results
 playwright-report
 coverage
 .env*
 !public/descargas/*.apk
+!public/updates/android.json
