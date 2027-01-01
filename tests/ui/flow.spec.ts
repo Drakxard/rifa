@@ -111,7 +111,9 @@ test('uno a cinco números caben en revisión, incluso en pantalla baja',async({
 test('modal centrado en móvil, teclado y escritorio conserva cierre y foco',async({page,context})=>{
   await mockServer(context,'seller');await page.goto('/');await page.getByRole('button',{name:'Número 15, libre',exact:true}).click();await page.getByRole('button',{name:'Listo',exact:true}).click();
   for(const viewport of [{width:393,height:852},{width:393,height:420},{width:1280,height:900}]){
-    await page.setViewportSize(viewport);const box=await page.getByRole('dialog').boundingBox();
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole('dialog')).toBeInViewport({ratio:1});
+    const box=await page.getByRole('dialog').boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(0);expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height);
     expect(Math.abs(box!.x+box!.width/2-viewport.width/2)).toBeLessThan(2);
     await page.getByLabel('Nombre completo').focus();await expect(page.getByLabel('Nombre completo')).toBeFocused();
