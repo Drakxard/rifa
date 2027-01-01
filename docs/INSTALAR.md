@@ -18,3 +18,5 @@ La base contiene rifas técnicas cerradas de la verificación. La rifa que se us
 Actualización 1.0.2: instalar `rifa-1.0.2.apk` sobre la anterior sin desinstalar. La grilla y los modales siguen el nuevo flujo; el acceso al perfil está arriba. General permite editar la rifa actual. Nueva rifa permite cerrar la actual antes de crear otra. En Vendedores, BORRAR desactiva el perfil sin borrar ventas. Se retiró el correo y ya no se solicita antes de pagar.
 
 Actualización 1.0.3: instalar esta APK manualmente una vez, sobre la anterior. Después, las nuevas versiones se detectan y descargan automáticamente con la app abierta. El modal muestra **Existe nueva versión**, **Descargando**, la barra y los MB. Cuando termina aparece **Actualizar**. Android puede pedir permitir instalaciones desde Rifa; habilitarlo y volver para continuar al instalador. Confirmar la instalación del sistema. No desinstalar Rifa ni borrar sus datos.
+
+La actualización es obligatoria: no hay X ni opción para salir del modal. Atrás y Escape no lo cierran. Si se interrumpe la descarga o se reinicia la app, conserva el aviso y ofrece Reintentar hasta poder actualizar.

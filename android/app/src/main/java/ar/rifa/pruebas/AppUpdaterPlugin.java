@@ -142,8 +142,13 @@ public class AppUpdaterPlugin extends Plugin {
                 if (saved==null) return;
                 Release candidate=new Release(new JSONObject(saved));
                 if (candidate.code<=installedCode()) {apk().delete();clearSaved();return;}
-                verify(apk(),candidate);
-                synchronized (lock) {release=candidate;downloaded=candidate.size;total=candidate.size;status="ready";}
+                synchronized (lock) {release=candidate;total=candidate.size;}
+                try {
+                    verify(apk(),candidate);
+                    synchronized (lock) {downloaded=candidate.size;status="ready";}
+                } catch (Exception ignored) {
+                    apk().delete();setStatus("error","No se pudo completar la descarga. Reintentá.");
+                }
             } catch (Exception ignored) {clearSaved();}
         });
     }
@@ -167,9 +172,12 @@ public class AppUpdaterPlugin extends Plugin {
                             && release.sha256.equals(candidate.sha256) && apk().length()==candidate.size) return;
                         release=candidate;total=candidate.size;downloaded=0;status="checking";error="";
                     }
+                    if (!getContext().getSharedPreferences("rifa.updates",Context.MODE_PRIVATE).edit().putString("release",candidate.json().toString()).commit()) {
+                        throw new IllegalStateException("Storage unavailable");
+                    }
                     if (apk().isFile()) {
                         try {verify(apk(),candidate);synchronized(lock){downloaded=candidate.size;status="ready";}return;}
-                        catch (Exception ignored) {apk().delete();clearSaved();}
+                        catch (Exception ignored) {apk().delete();}
                     }
                     synchronized (lock) {downloaded=0;status="downloading";}
                     download(candidate);
@@ -218,7 +226,7 @@ public class AppUpdaterPlugin extends Plugin {
                         call.resolve();
                     } catch (Exception ignored) {installerOpen=false;call.reject("No se pudo abrir el instalador de Android.");}
                 });
-            } catch (Exception ignored) {installerOpen=false;setStatus("error","No se pudo verificar la actualización. Reintentá.");apk().delete();clearSaved();call.reject("No se pudo verificar la actualización.");}
+            } catch (Exception ignored) {installerOpen=false;setStatus("error","No se pudo verificar la actualización. Reintentá.");apk().delete();call.reject("No se pudo verificar la actualización.");}
         });
     }
     private void openInstaller() {

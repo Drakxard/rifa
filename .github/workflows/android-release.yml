@@ -82,15 +82,17 @@ jobs:
           version=$(node -p "require('./package.json').version")
           cp android/app/build/outputs/apk/release/app-release.apk "artifacts/rifa-$version.apk"
           node --import tsx scripts/publish-android.ts
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "artifacts/rifa-$version.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "artifacts/rifa-$version.apk" | tee artifacts/apk-signature.txt
           python3 - <<'PY'
-          import hashlib, json, zipfile
+          import hashlib, json, re, zipfile
           from pathlib import Path
           version = json.loads(Path('package.json').read_text())['version']
           apk = Path(f'artifacts/rifa-{version}.apk')
           manifest = json.loads(Path('public/updates/android.json').read_text())
           assert manifest['size'] == apk.stat().st_size
           assert manifest['sha256'] == hashlib.sha256(apk.read_bytes()).hexdigest()
+          certificate = re.search(r'certificate SHA-256 digest:\s*([a-f0-9]+)', Path('artifacts/apk-signature.txt').read_text()).group(1)
+          assert certificate == 'fbf75206df4ea4832d0766a57731dc7219651759833c7898b9e2dbc71c7ba037', 'La firma difiere de la versión distribuida.'
           with zipfile.ZipFile(apk) as package:
               assert not any(name.startswith(('assets/public/descargas/', 'assets/public/updates/')) for name in package.namelist())
           with open(__import__('os').environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
