@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 35
     env:
       CI: 'true'
-      VITE_API_BASE_URL: https://rifa-celulares-theta.vercel.app
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -70,6 +69,8 @@ jobs:
               path.chmod(0o600)
           PY
       - name: Preparar archivos Android
+        env:
+          VITE_API_BASE_URL: https://rifa-celulares-theta.vercel.app
         run: npm run android:sync
       - name: Compilar APK firmada
         working-directory: android
