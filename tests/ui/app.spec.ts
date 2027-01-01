@@ -52,14 +52,14 @@ test('registro simple se recuerda y el icono cambia a check',async({page,context
   await page.getByRole('button',{name:'Iniciar sesión o registrarme'}).click();await page.getByRole('button',{name:'Registrarme',exact:true}).click();
   await page.getByLabel('Nombre',{exact:true}).fill('Rafael');await page.getByLabel('Apellido',{exact:true}).fill('Pérez');await page.getByRole('button',{name:'Confirmar',exact:true}).click();
   await expect(page.getByRole('button',{name:'Mi perfil e historial'})).toHaveClass(/logged/);
-  await page.reload();await expect(page.getByText('Hola, Rafael')).toBeVisible();
+  await page.reload();await expect(page.getByRole('button',{name:'Mi perfil e historial'})).toBeVisible();
 });
 
 test('vendedor reserva y cobra atribuyendo la venta mediante buscador',async({page,context})=>{
   const {calls}=await mockServer(context,'seller');await page.goto('/');
   for(const n of ['07','08'])await page.getByRole('button',{name:`Número ${n}, libre`,exact:true}).click();
   await page.getByRole('button',{name:'Listo',exact:true}).click();
-  await page.getByLabel('Nombre del comprador').fill('Ana');await page.getByLabel('Apellido del comprador').fill('Pérez');
+  await page.getByLabel('Nombre completo').fill('Ana Pérez');
   await page.getByRole('button',{name:'Listo',exact:true}).last().click();await page.getByRole('button',{name:'Confirmar',exact:true}).click();
   await page.getByRole('button',{name:'Número 07, reservado',exact:true}).click();await page.getByRole('button',{name:'Número 08, reservado',exact:true}).click();
   await expect(page.locator('.reservation-information')).toContainText('Ana Pérez');
@@ -76,13 +76,13 @@ test('la sesión admin conserva el perfil comprador del celular',async({page,con
   await page.getByLabel('Contraseña').fill('admin');await page.getByRole('button',{name:'Iniciar sesión',exact:true}).click();
   await expect(page.getByRole('button',{name:'Configuración',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Mi perfil e historial'}).click();await page.getByRole('button',{name:'Volver al perfil de este celular'}).click();
-  await expect(page.getByText('Hola, Rafael')).toBeVisible();await expect(page.getByRole('button',{name:'Configuración',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Mi perfil e historial'})).toBeVisible();await expect(page.getByRole('button',{name:'Configuración',exact:true})).toHaveCount(0);
 });
 
 test('configuración y gestión de vendedores solo aparecen para admin',async({page,context})=>{
   await mockServer(context,'admin');await page.goto('/');await page.getByRole('button',{name:'Configuración',exact:true}).click();
   await page.getByRole('button',{name:'Vendedores',exact:true}).click();await page.getByRole('textbox',{name:'Buscar perfil'}).fill('Rafael');
-  await expect(page.getByRole('button',{name:'Habilitar vendedor a Rafael Pérez'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'ASIGNAR VENDEDOR'})).toBeVisible();
   await page.getByRole('button',{name:'General',exact:true}).click();await expect(page.getByText('Configurado · modo de prueba')).toBeVisible();
 });
 
@@ -107,7 +107,7 @@ test('dos pantallas comparten estado; un conflicto no confirma otra reserva',asy
     const pa=await a.newPage(),pb=await b.newPage();await Promise.all([pa.goto('http://127.0.0.1:5173/'),pb.goto('http://127.0.0.1:5173/')]);
     await pa.getByRole('button',{name:'Número 07, libre',exact:true}).click();await pb.getByRole('button',{name:'Número 07, libre',exact:true}).click();
     await pa.getByRole('button',{name:'Listo',exact:true}).click();await pb.getByRole('button',{name:'Listo',exact:true}).click();
-    await pb.getByLabel('Nombre del comprador').fill('Otra');await pb.getByLabel('Apellido del comprador').fill('Persona');await pb.getByRole('button',{name:'Listo',exact:true}).last().click();
+    await pb.getByLabel('Nombre completo').fill('Otra Persona');await pb.getByRole('button',{name:'Listo',exact:true}).last().click();
     await pa.getByRole('button',{name:'Confirmar',exact:true}).click();await pb.getByRole('button',{name:'Confirmar',exact:true}).click();
     await expect(pb.getByRole('status')).toContainText('Otro celular');expect(shared.reservations).toHaveLength(1);
     await pa.getByRole('button',{name:'Cerrar',exact:true}).click();await pa.screenshot({path:'artifacts/grilla-comprador.png'});

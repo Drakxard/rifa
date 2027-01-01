@@ -3,12 +3,12 @@ import { neon } from '@neondatabase/serverless';
 type Row = Record<string, any>;
 export type Result<T = any> = { data: T; error: { message: string } | null };
 type Execute = (text: string, values?: any[]) => Promise<Row[]>;
-const tables = new Set(['profiles','settings','raffles','tickets','reservations','payment_attempts','receipts','receipt_emails','incidents','app_signal']);
+const tables = new Set(['profiles','settings','raffles','tickets','reservations','payment_attempts','receipts','incidents','app_signal']);
 const identifier = (value: string) => { if (!/^[a-z_][a-z_0-9]*$/.test(value)) throw new Error('Invalid SQL identifier'); return `"${value}"`; };
 const functions: Record<string, [string, string][]> = {
   rifa_command: [['p_actor','uuid'],['p_action','text'],['p_data','jsonb']],
   rifa_apply_payment: [['p_attempt','uuid'],['p_payment_id','text'],['p_status','text'],['p_amount_cents','bigint'],['p_currency','text'],['p_collector_id','text'],['p_live_mode','boolean']],
-  rifa_expire: [], rifa_signal: [], rifa_claim_emails: [], rifa_summary: [['p_raffle','uuid']], rifa_login_gate: [['p_key','text']],
+  rifa_expire: [], rifa_signal: [], rifa_summary: [['p_raffle','uuid']], rifa_login_gate: [['p_key','text']],
 };
 
 // Internal, parameterized PostgreSQL queries. This module is never imported by
@@ -62,9 +62,8 @@ export class Database {
       const spec=functions[name];if(!spec)throw new Error('Invalid function');
       const args=spec.map(([key,type],i)=>`$${i+1}::${type}`).join(',');
       const values=spec.map(([key,type])=>type==='jsonb'?JSON.stringify(params[key]):params[key]);
-      const set=name==='rifa_claim_emails';
-      const rows=await this.execute(set?`select * from public.${identifier(name)}(${args})`:`select public.${identifier(name)}(${args}) as result`,values);
-      return {data:set?rows:rows[0]?.result,error:null};
+      const rows=await this.execute(`select public.${identifier(name)}(${args}) as result`,values);
+      return {data:rows[0]?.result,error:null};
     }catch(error){return {data:null,error:{message:error instanceof Error?error.message:'Database error'}};}
   }
 }

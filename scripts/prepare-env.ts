@@ -14,7 +14,7 @@ values.CONFIG_ENCRYPTION_KEY=values.CONFIG_ENCRYPTION_KEY||randomBytes(32).toStr
 values.MP_LIVE_MODE=values.MP_LIVE_MODE||'false';
 for(const key of Object.keys(values))if(key.startsWith('SUPABASE_')||['ADMIN_AUTH_EMAIL','ADMIN_LOGIN_PEPPER','MAINTENANCE_SECRET'].includes(key))delete values[key];
 await writeFile('.env.local',Object.entries(values).map(([key,value])=>`${key}=${JSON.stringify(value)}`).join('\n')+'\n');
-const serverKeys=['APP_URL','DATABASE_URL','CRON_SECRET','CONFIG_ENCRYPTION_KEY','MP_ACCESS_TOKEN','MP_WEBHOOK_SECRET','MP_COLLECTOR_ID','MP_LIVE_MODE','SMTP_HOST','SMTP_PORT','SMTP_SECURE','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'];
+const serverKeys=['APP_URL','DATABASE_URL','CRON_SECRET','CONFIG_ENCRYPTION_KEY','MP_ACCESS_TOKEN','MP_WEBHOOK_SECRET','MP_COLLECTOR_ID','MP_LIVE_MODE'];
 await mkdir('.tools',{recursive:true});
 await writeFile('.tools/production-env.json',JSON.stringify(serverKeys.filter(key=>values[key]).map(key=>({key,value:values[key],type:'encrypted',target:['production','development']}))));
 console.log(`Configuración privada preparada. Neon: ${values.DATABASE_URL?'disponible':'pendiente'}. No se imprimieron credenciales.`);

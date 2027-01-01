@@ -41,4 +41,6 @@ try {
 $taskVersion = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
 $taskApk = "artifacts/rifa-$taskVersion.apk"
 Copy-Item -LiteralPath 'android/app/build/outputs/apk/release/app-release.apk' -Destination $taskApk -Force
+& node --import tsx scripts/publish-android.ts
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar la publicación de la actualización.' }
 Get-FileHash -LiteralPath $taskApk -Algorithm SHA256 | Select-Object Hash,Path

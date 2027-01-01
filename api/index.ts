@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { AppError, check, command, db, env, mailConfigured, mpConfigured, schemas, optional, write } from '../server/core.js';
+import { AppError, check, command, db, env, schemas, optional } from '../server/core.js';
 import { getState } from '../server/state.js';
 import { createCheckout, reconcileAttempt, verifyWebhook, webhookPayment, type Attempt } from '../server/payments.js';
 import { adminLogin, registration, authenticate, revoke } from '../server/auth.js';
@@ -100,15 +100,6 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
       const profile=optional(await client.from('profiles').select('role').eq('id',actor).maybeSingle());
       if(attempt.actor_id!==actor&&!['seller','admin'].includes(profile?.role))throw new AppError(403,'Ese pago pertenece a otro comprador.');
       reply(res,200,await reconcileAttempt(client,attempt));return;
-    }
-    if(action==='send_receipt'){
-      const receipt=check(await client.from('receipts').select('buyer_id').eq('id',data.receipt_id).single());
-      const profile=optional(await client.from('profiles').select('role').eq('id',actor).maybeSingle());
-      if(receipt.buyer_id!==actor&&!['seller','admin'].includes(profile?.role))throw new AppError(403,'Ese comprobante pertenece a otra persona.');
-      const existing=optional(await client.from('receipt_emails').select('status').eq('receipt_id',data.receipt_id).maybeSingle());
-      if(existing?.status==='sending')throw new AppError(409,'El comprobante se está enviando.');
-      write(await client.from('receipt_emails').upsert({receipt_id:data.receipt_id,email:data.email,status:'pending',retry_at:new Date().toISOString(),last_error:null},{onConflict:'receipt_id'}));
-      scheduleMaintenance(client);reply(res,200,{queued:true,configured:mailConfigured()});return;
     }
     reply(res,200,await command(client,actor,action,data));
     });

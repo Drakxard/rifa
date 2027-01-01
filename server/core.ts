@@ -41,8 +41,10 @@ export const schemas: Record<string, z.ZodType> = {
   register: z.object(person).strict(),
   login: z.object({ username: z.literal('admin'), password: z.string().min(1).max(200) }).strict(),
   set_role: z.object({ profile_id: uuid, role: z.enum(['buyer', 'seller']) }).strict(),
-  settings: z.object({ whatsapp: z.string().max(300) }).strict(),
-  new_raffle: z.object({ title: z.string().trim().min(1).max(80), price_cents: z.number().int().min(1).max(100000000), draw_at: z.iso.datetime({ offset: true }) }).strict(),
+  deactivate_profile: z.object({profile_id: uuid}).strict(),
+  settings: z.union([z.object({whatsapp_phone:z.string().max(40),whatsapp_message:z.string().max(2000)}).strict(),z.object({whatsapp:z.string().max(300)}).strict()]),
+  new_raffle: z.object({ title: z.string().trim().min(1).max(80), price_cents: z.number().int().min(1).max(100000000), draw_at: z.iso.datetime({ offset: true }), release_days:z.number().int().min(0).max(365).default(3) }).strict(),
+  update_raffle: z.object({ raffle_id:uuid, title: z.string().trim().min(1).max(80), price_cents: z.number().int().min(1).max(100000000), draw_at: z.iso.datetime({ offset: true }), release_days:z.number().int().min(0).max(365).default(3) }).strict(),
   close_raffle: z.object({ raffle_id: uuid }).strict(),
   update_price: z.object({ raffle_id: uuid, price_cents: z.number().int().min(1).max(100000000) }).strict(),
   reserve: z.object({ ...transaction, raffle_id: uuid, first_name: person.first_name.optional(), last_name: person.last_name.optional(), checkout: z.boolean().optional(), direct_paid: z.boolean().optional(), method: z.enum(['cash','mercadopago']).optional(), seller_id: uuid.optional() }).strict(),
@@ -50,8 +52,6 @@ export const schemas: Record<string, z.ZodType> = {
   cancel: z.object({ ...transaction, reservation_id: uuid }).strict(),
   checkout: z.object({ ...transaction, reservation_id: uuid }).strict(),
   reconcile: z.object({ attempt_id: uuid }).strict(),
-  email_preference: z.object({ email: z.union([z.email().max(254), z.literal('')]) }).strict(),
-  send_receipt: z.object({ receipt_id: uuid, email: z.email().max(254) }).strict(),
   resolve_incident: z.object({ id: uuid }).strict(),
 };
 export function applicationUrl() {
@@ -60,5 +60,4 @@ export function applicationUrl() {
   return url.origin;
 }
 export const mpConfigured = () => Boolean(setting('MP_ACCESS_TOKEN') && setting('MP_WEBHOOK_SECRET') && setting('MP_COLLECTOR_ID') && process.env.APP_URL);
-export const mailConfigured = () => Boolean(setting('SMTP_HOST') && setting('SMTP_USER') && setting('SMTP_PASSWORD') && setting('SMTP_FROM'));
 

@@ -24,7 +24,7 @@ export async function adminLogin(client:Database,password:string){
 }
 export async function authenticate(client:Database,token:string){
   if(!/^[a-zA-Z0-9_-]{43}$/.test(token))throw new AppError(401,'Tu sesión venció. Volvé a identificarte.');
-  const [session]=await client.execute(`select profile_id,last_seen_at from public.sessions where token_hash=$1 and expires_at>now()`,[hashToken(token)]);
+  const [session]=await client.execute(`select s.profile_id,s.last_seen_at from public.sessions s join public.profiles p on p.id=s.profile_id where s.token_hash=$1 and s.expires_at>now() and p.deactivated_at is null`,[hashToken(token)]);
   if(!session)throw new AppError(401,'Tu sesión venció. Volvé a identificarte.');
   if(Date.parse(session.last_seen_at)<Date.now()-86400000)await client.execute('update public.sessions set expires_at=$2::timestamptz,last_seen_at=now() where token_hash=$1',[hashToken(token),expiration()]);
   return session.profile_id as string;

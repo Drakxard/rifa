@@ -14,7 +14,7 @@ export function session(profile:Profile){
 }
 export function initialState():State{
   const now=Date.now();const raffle_id='50000000-0000-4000-8000-000000000005';
-  return {profile:null,raffle:{id:raffle_id,title:'Un número, un gran viaje',price_cents:200000,draw_at:new Date(now+10*86400000).toISOString(),cutoff_at:new Date(now+7*86400000).toISOString(),status:'active',created_at:new Date().toISOString()},tickets:Array.from({length:100},(_,value)=>({raffle_id,value,status:value===0||value===5?'paid':'free',reservation_id:null})),reservations:[],receipts:[],profiles:Object.values(users),sellers:[users.seller,users.other,users.admin],raffles:[],settings:{whatsapp:'https://wa.me/5491111111111'},integrations:{mercadoPago:true,mail:true,liveMode:false},summary:{cash_cents:0,mp_cents:400000,reserved:0,paid:2},incidents:[],server_now:new Date().toISOString()};
+  return {profile:null,raffle:{id:raffle_id,title:'Un número, un gran viaje',price_cents:200000,draw_at:new Date(now+10*86400000).toISOString(),cutoff_at:new Date(now+7*86400000).toISOString(),release_days:3,status:'active',created_at:new Date().toISOString()},tickets:Array.from({length:100},(_,value)=>({raffle_id,value,status:value===0||value===5?'paid':'free',reservation_id:null})),reservations:[],receipts:[],profiles:Object.values(users).map(p=>({...p})),sellers:[users.seller,users.other,users.admin],raffles:[],settings:{whatsapp:'https://wa.me/5491111111111',whatsapp_phone:'5491111111111',whatsapp_message:''},integrations:{mercadoPago:true,liveMode:false},summary:{cash_cents:0,mp_cents:400000,reserved:0,paid:2},incidents:[],server_now:new Date().toISOString()};
 }
 export async function mockServer(context:BrowserContext,role:keyof typeof users|null='buyer',shared=initialState()){
   const calls:{action:string;data:any}[]=[];
@@ -48,7 +48,12 @@ export async function mockServer(context:BrowserContext,role:keyof typeof users|
       shared.receipts.unshift(receipt);shared.tickets.forEach(t=>{if(data.numbers.includes(t.value))t.status='paid';});shared.reservations=shared.reservations.filter(r=>r.id!==res.id);await send(receipt);return;
     }
     if(action==='set_role'){const person=shared.profiles.find(p=>p.id===data.profile_id)!;person.role=data.role;await send({});return;}
-    if(action==='settings'){shared.settings.whatsapp=data.whatsapp;await send({});return;}
+    if(action==='settings'){shared.settings={whatsapp_phone:data.whatsapp_phone,whatsapp_message:data.whatsapp_message,whatsapp:`https://wa.me/${data.whatsapp_phone}?text=${encodeURIComponent(data.whatsapp_message)}`};await send({});return;}
+    if(action==='deactivate_profile'){shared.profiles=shared.profiles.filter(p=>p.id!==data.profile_id);await send({});return;}
+    if(action==='update_raffle'){Object.assign(shared.raffle!,data,{cutoff_at:new Date(Date.parse(data.draw_at)-data.release_days*86400000).toISOString()});await send(shared.raffle);return;}
+    if(action==='close_raffle'){shared.raffle=null;await send({});return;}
+    if(action==='new_raffle'){shared.raffle={...data,id:crypto.randomUUID(),status:'active',created_at:new Date().toISOString(),cutoff_at:new Date(Date.parse(data.draw_at)-data.release_days*86400000).toISOString()};await send(shared.raffle);return;}
+    if(action==='checkout'){await send({checkout_url:'https://www.mercadopago.com.ar/checkout/test'});return;}
     if(action==='update_price'){shared.raffle!.price_cents=data.price_cents;await send({});return;}
     if(action==='cancel'){shared.tickets.forEach(t=>{if(data.numbers.includes(t.value)){t.status='free';t.reservation_id=null;}});shared.reservations=shared.reservations.filter(r=>r.id!==data.reservation_id);await send({});return;}
     await send({});

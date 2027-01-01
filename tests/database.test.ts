@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFile } from 'node:fs/promises';
+import { readFile,readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from 'vitest';
 
@@ -20,6 +20,7 @@ beforeAll(async()=>{
   const source=await readFile(new URL('../db/migrations/001_rifa.sql',import.meta.url),'utf8');
   // gen_random_uuid is a core PostgreSQL function. PGlite does not ship pgcrypto.
   await pg.exec(source.replace('create extension if not exists pgcrypto;',''));
+  for(const file of (await readdir(new URL('../db/migrations/',import.meta.url))).filter(f=>/^00[2-9]_/.test(f)).sort())await pg.exec(await readFile(new URL(`../db/migrations/${file}`,import.meta.url),'utf8'));
 },60000);
 beforeEach(async()=>{
   await pg.exec('truncate sessions,admin_credentials,profiles,settings,raffles,reservations,tickets,payment_attempts,receipts,receipt_emails,email_preferences,audit_log,incidents,app_signal,login_limits restart identity cascade; insert into app_signal values(true,0);');
@@ -31,6 +32,56 @@ beforeEach(async()=>{
 afterAll(async()=>{await pg?.close();});
 
 describe('Reservas y roles',()=>{
+  it('desactiva perfiles, revoca sesiones y conserva reservas y comprobantes',async()=>{
+    const r=await raffle();const res=await reserve(ids.seller,r.id,[1]);
+    await cmd(ids.seller,'manual_pay',{reservation_id:res.id,numbers:[1],request_id:randomUUID(),seller_id:ids.seller,method:'cash'});
+    await query('insert into sessions(token_hash,profile_id,expires_at) values($1,$2,now()+interval \'1 day\')',['old-session',ids.seller]);
+    await expect(cmd(ids.buyer,'deactivate_profile',{profile_id:ids.seller})).rejects.toThrow('Solo el admin');
+    await expect(cmd(ids.admin,'deactivate_profile',{profile_id:ids.admin})).rejects.toThrow('No se puede');
+    await cmd(ids.admin,'deactivate_profile',{profile_id:ids.seller});
+    expect(await query('select * from sessions where profile_id=$1',[ids.seller])).toHaveLength(0);
+    expect(await query('select * from receipts where seller_id=$1',[ids.seller])).toHaveLength(1);
+    expect(await query('select * from reservations where created_by=$1',[ids.seller])).toHaveLength(1);
+    await expect(reserve(ids.seller,r.id,[2])).rejects.toThrow('Primero registrate');
+    await expect(cmd(ids.admin,'set_role',{profile_id:ids.seller,role:'seller'})).rejects.toThrow('No se puede');
+    const next=await reserve(ids.buyer,r.id,[2]);
+    await expect(cmd(ids.other,'manual_pay',{reservation_id:next.id,numbers:[2],request_id:randomUUID(),seller_id:ids.seller,method:'cash'})).rejects.toThrow('vendedor habilitado');
+  });
+  it('configura el teléfono internacional y preserva el mensaje sin reemplazarlo',async()=>{
+    const message='Hola, ¿me ayudás? Número 15 & premio 🎉';
+    await cmd(ids.admin,'settings',{whatsapp_phone:'+54 (9) 11-1234-5678',whatsapp_message:message});
+    expect((await query('select whatsapp_phone,whatsapp_message from settings'))[0]).toEqual({whatsapp_phone:'5491112345678',whatsapp_message:message});
+    await expect(cmd(ids.buyer,'settings',{whatsapp_phone:'5491112345678',whatsapp_message:message})).rejects.toThrow('Solo el admin');
+    await expect(cmd(ids.admin,'settings',{whatsapp_phone:'abc',whatsapp_message:message})).rejects.toThrow('número internacional');
+  });
+  it('crea plazos de 0 a 365 días y rechaza días inválidos',async()=>{
+    const draw_at=new Date(Date.now()+400*86400000).toISOString();
+    for(const release_days of [0,1,365]){
+      const r=await cmd(ids.admin,'new_raffle',{title:'Plazo',price_cents:1000,draw_at,release_days});
+      expect(Date.parse(r.draw_at)-Date.parse(r.cutoff_at)).toBe(release_days*86400000);
+      await cmd(ids.admin,'close_raffle',{raffle_id:r.id});
+    }
+    for(const release_days of [-1,366,1.5])await expect(cmd(ids.admin,'new_raffle',{title:'Inválida',price_cents:1000,draw_at,release_days})).rejects.toThrow();
+  });
+  it('editar recalcula reservas comunes, conserva precios y protege pagos pendientes',async()=>{
+    const r=await raffle();const normal=await reserve(ids.buyer,r.id,[1]);const pending=await reserve(ids.buyer,r.id,[2]);await checkout(pending);
+    const update={raffle_id:r.id,title:'Rifa editada',price_cents:200000,draw_at:r.draw_at,release_days:5};
+    await expect(cmd(ids.seller,'update_raffle',update)).rejects.toThrow('Solo el admin');
+    const edited=await cmd(ids.admin,'update_raffle',update);
+    expect((await query('select expires_at from reservations where id=$1',[normal.id]))[0].expires_at).toEqual(new Date(edited.cutoff_at));
+    expect((await query('select unit_price_cents from reservations where id=$1',[normal.id]))[0].unit_price_cents).toBe(150000);
+    const next=await reserve(ids.buyer2,r.id,[3]);expect(next.unit_price_cents).toBe(200000);
+    await cmd(ids.admin,'update_raffle',{...update,draw_at:new Date(Date.now()+86400000).toISOString(),release_days:3});
+    expect((await query('select status from tickets where value=1'))[0].status).toBe('free');
+    expect((await query('select status from tickets where value=2'))[0].status).toBe('reserved');
+    expect((await query('select status from tickets where value=3'))[0].status).toBe('free');
+    expect(await query('select * from receipts')).toHaveLength(0);
+  });
+  it('editar no extiende el bloqueo corto de una compra directa',async()=>{
+    const r=await raffle(2);const res=await reserve(ids.buyer,r.id,[1],{checkout:true});
+    await cmd(ids.admin,'update_raffle',{raffle_id:r.id,title:r.title,price_cents:200000,draw_at:new Date(Date.now()+20*86400000).toISOString(),release_days:3});
+    expect((await query('select expires_at from reservations where id=$1',[res.id]))[0].expires_at).toEqual(new Date(res.expires_at));
+  });
   it('crea exactamente 00–99 y permite una sola rifa activa',async()=>{
     await raffle();expect((await query('select * from tickets')).length).toBe(100);
     await expect(raffle()).rejects.toThrow('Primero cerrá');
@@ -91,7 +142,7 @@ describe('Reservas y roles',()=>{
 
 describe('Cobros, vencimientos y comprobantes',()=>{
   it('no admite reservas comunes en los últimos tres días, sí venta cobrada',async()=>{
-    const r=await raffle(2);await expect(reserve(ids.buyer,r.id,[1])).rejects.toThrow('últimos 3 días');
+    const r=await raffle(2);await expect(reserve(ids.buyer,r.id,[1])).rejects.toThrow('límite de reservas');
     const receipt=await reserve(ids.seller,r.id,[2],{direct_paid:true,method:'cash',seller_id:ids.other});
     expect(receipt.method).toBe('cash');expect((await query('select status from tickets where value=2'))[0].status).toBe('paid');
     const res=await reserve(ids.buyer,r.id,[3],{checkout:true});expect(new Date(res.expires_at).getTime()-Date.now()).toBeLessThanOrEqual(900000);
@@ -125,10 +176,13 @@ describe('Cobros, vencimientos y comprobantes',()=>{
     expect(await query('select value,status from tickets where value in (1,2,3) order by value')).toEqual([{value:1,status:'paid'},{value:2,status:'paid'},{value:3,status:'reserved'}]);
     expect((await query('select status from reservations where id=$1',[res.id]))[0].status).toBe('reserved');
   });
-  it('correo omitido no crea envío; correo elegido crea una sola tarea',async()=>{
-    const r=await raffle();let res=await reserve(ids.buyer,r.id,[1]);let a=await checkout(res);await pay(a,'a');expect(await query('select * from receipt_emails')).toHaveLength(0);
-    await cmd(ids.buyer,'email_preference',{email:'buyer@example.com'});res=await reserve(ids.buyer,r.id,[2]);a=await checkout(res);await pay(a,'b');await pay(a,'b');expect(await query('select * from receipt_emails')).toHaveLength(1);
-    expect(await query('select * from rifa_claim_emails()')).toHaveLength(1);expect(await query('select * from rifa_claim_emails()')).toHaveLength(0);
+  it('no genera correos aunque existan preferencias históricas',async()=>{
+    await query('insert into email_preferences values($1,$2)',[ids.buyer,'old@example.com']);
+    const r=await raffle();const res=await reserve(ids.buyer,r.id,[1]);const a=await checkout(res);await pay(a,'mail-disabled');
+    const cash=await reserve(ids.buyer,r.id,[2]);await cmd(ids.seller,'manual_pay',{reservation_id:cash.id,numbers:[2],request_id:randomUUID(),seller_id:ids.seller,method:'cash'});
+    expect(await query('select * from receipt_emails')).toHaveLength(0);
+    expect(await query('select * from rifa_claim_emails()')).toHaveLength(0);
+    await expect(cmd(ids.buyer,'email_preference',{email:'new@example.com'})).rejects.toThrow();
   });
   it('reembolso no devuelve automáticamente un número a la venta',async()=>{
     const r=await raffle();const res=await reserve(ids.buyer,r.id,[1]);const a=await checkout(res);await pay(a);await pay(a,'123',{status:'refunded'});

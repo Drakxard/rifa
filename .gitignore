@@ -24,4 +24,5 @@ artifacts/
 .env*
 !.env.example
 public/descargas/*.apk
+public/updates/android.json
 .mp-integrate-progress.md

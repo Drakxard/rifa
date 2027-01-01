@@ -5,6 +5,7 @@ import { beforeAll,afterAll,expect,it } from 'vitest';
 import { Database } from '../server/database.js';
 import { registration,adminLogin,authenticate,revoke,hashToken } from '../server/auth.js';
 import { configureIntegration,seal,unseal,withConfiguration,setting } from '../server/configuration.js';
+import { getState } from '../server/state.js';
 
 let pg:PGlite,client:Database;const adminId=randomUUID();
 beforeAll(async()=>{
@@ -12,6 +13,7 @@ beforeAll(async()=>{
   await pg.exec(source.replace('create extension if not exists pgcrypto;',''));
   await pg.exec(await readFile(new URL('../db/migrations/002_integrations.sql',import.meta.url),'utf8'));
   await pg.exec(await readFile(new URL('../db/migrations/003_configuration_updates.sql',import.meta.url),'utf8'));
+  await pg.exec(await readFile(new URL('../db/migrations/004_app_flow.sql',import.meta.url),'utf8'));
   process.env.CONFIG_ENCRYPTION_KEY='ab'.repeat(32);
   client=new Database(async(text,params=[]) => (await pg.query(text,params)).rows as Record<string,any>[]);
   await client.execute("insert into profiles(id,first_name,last_name,role) values($1,'Admin','Prueba','admin')",[adminId]);
@@ -30,19 +32,38 @@ it('registra identidades distintas y conserva únicamente hashes de sesión',asy
   await revoke(client,a);await expect(authenticate(client,a)).rejects.toMatchObject({status:401});
   expect(await authenticate(client,b)).toBe(idB);
 });
+it('desactivar revoca autenticación, oculta listas y mantiene el historial',async()=>{
+  const {session}=await registration(client,'Perfil','Borrado');const actor=await authenticate(client,session.access_token);
+  await client.rpc('rifa_command',{p_actor:adminId,p_action:'deactivate_profile',p_data:{profile_id:actor}});
+  await expect(authenticate(client,session.access_token)).rejects.toMatchObject({status:401});
+  expect((await getState(client,adminId)).profiles.some(p=>p.id===actor)).toBe(false);
+  expect((await client.execute('select id from profiles where id=$1',[actor]))).toHaveLength(1);
+});
+it('estado entrega a todos los roles el teléfono y el mensaje del organizador',async()=>{
+  const message='Hola, ¿pago el 15? & gracias 🎉';
+  await client.execute('update settings set whatsapp=$1,whatsapp_phone=$2,whatsapp_message=$2',[`https://api.whatsapp.com/send?phone=5491112345678&text=${encodeURIComponent(message)}`,'']);
+  for(const actor of [undefined,adminId]){
+    const state=await getState(client,actor);
+    expect(new URL(state.settings.whatsapp).searchParams.get('text')).toBe(message);
+    expect(state.settings.whatsapp_phone).toBe('5491112345678');
+    expect(state.settings.whatsapp_message).toBe(message);
+    expect(state.integrations).not.toHaveProperty('mail');
+  }
+});
 it('solo el admin guarda conexiones; las claves quedan cifradas y el contexto se aísla',async()=>{
   const registered=await registration(client,'Cliente','Privado');const buyer=await authenticate(client,registered.session.access_token);
-  const input={provider:'smtp',host:'smtp.example.com',port:465,user:'organizador',password:'private-password',from:'rifa@example.com'};
+  const input={provider:'mercadopago',access_token:'private-password',collector_id:'12345'};
   await expect(configureIntegration(client,buyer,input)).rejects.toMatchObject({status:403});
   await configureIntegration(client,adminId,input);
-  const [saved]=await client.execute("select sealed from integration_config where provider='smtp'");
-  expect(saved.sealed).not.toContain('private-password');expect(unseal('smtp',saved.sealed).SMTP_PASSWORD).toBe('private-password');
-  expect(()=>unseal('mercadopago',saved.sealed)).toThrow();
-  const changed=saved.sealed.split('.');changed[1]=Buffer.alloc(16).toString('base64url');expect(()=>unseal('smtp',changed.join('.'))).toThrow();
-  expect(seal('smtp',{secret:'same'})).not.toBe(seal('smtp',{secret:'same'}));
-  const original=process.env.SMTP_HOST;
-  expect(await withConfiguration(client,async()=>setting('SMTP_HOST'))).toBe('smtp.example.com');
-  expect(process.env.SMTP_HOST).toBe(original);expect(setting('SMTP_HOST')).toBe(original);
+  const [saved]=await client.execute("select sealed from integration_config where provider='mercadopago'");
+  expect(saved.sealed).not.toContain('private-password');expect(unseal('mercadopago',saved.sealed).MP_ACCESS_TOKEN).toBe('private-password');
+  expect(()=>unseal('smtp',saved.sealed)).toThrow();
+  const changed=saved.sealed.split('.');changed[1]=Buffer.alloc(16).toString('base64url');expect(()=>unseal('mercadopago',changed.join('.'))).toThrow();
+  expect(seal('mercadopago',{secret:'same'})).not.toBe(seal('mercadopago',{secret:'same'}));
+  const original=process.env.MP_COLLECTOR_ID;
+  expect(await withConfiguration(client,async()=>setting('MP_COLLECTOR_ID'))).toBe('12345');
+  expect(process.env.MP_COLLECTOR_ID).toBe(original);expect(setting('MP_COLLECTOR_ID')).toBe(original);
+  await expect(configureIntegration(client,adminId,{provider:'smtp'})).rejects.toThrow();
 });
 it('importa credenciales sin firma y la completa sin devolver ni perder las claves guardadas',async()=>{
   await configureIntegration(client,adminId,{provider:'mercadopago',access_token:'test-private-token',collector_id:'12345',live_mode:false});

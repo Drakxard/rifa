@@ -1,0 +1,126 @@
+name: Pruebas y APK Android
+
+on:
+  push:
+    branches: [main, 'codex/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    name: Pruebas, interfaz y APK firmada
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      VITE_API_BASE_URL: https://rifa-celulares-theta.vercel.app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Compilar web y comprobar TypeScript
+        run: npm run build
+      - name: Pruebas de servidor y lógica
+        run: npm test
+      - name: Instalar Chrome para las pruebas
+        run: npx playwright install --with-deps chrome
+      - name: Pruebas de interfaz
+        run: npm run test:ui
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+      - name: Restaurar firma privada desde GitHub Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_PROPERTIES_BASE64: ${{ secrets.ANDROID_SIGNING_PROPERTIES_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          key = os.environ.get('KEYSTORE_BASE64', '')
+          props = os.environ.get('SIGNING_PROPERTIES_BASE64', '')
+          if not key or not props:
+              raise SystemExit('Faltan los secretos de firma Android.')
+          directory = Path('signing')
+          directory.mkdir(mode=0o700, exist_ok=True)
+          content = base64.b64decode(props.strip(), validate=True)
+          for line in content.decode('utf-8').splitlines():
+              if line.startswith(('storePassword=', 'keyPassword=')):
+                  print('::add-mask::' + line.split('=', 1)[1])
+          for name, value in [('rifa-test.jks', base64.b64decode(key.strip(), validate=True)), ('signing.properties', content)]:
+              path = directory / name
+              path.write_bytes(value)
+              path.chmod(0o600)
+          PY
+      - name: Preparar archivos Android
+        run: npm run android:sync
+      - name: Compilar APK firmada
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --console=plain
+      - name: Preparar APK y manifiesto de actualización
+        run: |
+          mkdir -p artifacts
+          version=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/release/app-release.apk "artifacts/rifa-$version.apk"
+          node --import tsx scripts/publish-android.ts
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "artifacts/rifa-$version.apk"
+          python3 - <<'PY'
+          import hashlib, json, zipfile
+          from pathlib import Path
+          version = json.loads(Path('package.json').read_text())['version']
+          apk = Path(f'artifacts/rifa-{version}.apk')
+          manifest = json.loads(Path('public/updates/android.json').read_text())
+          assert manifest['size'] == apk.stat().st_size
+          assert manifest['sha256'] == hashlib.sha256(apk.read_bytes()).hexdigest()
+          with zipfile.ZipFile(apk) as package:
+              assert not any(name.startswith(('assets/public/descargas/', 'assets/public/updates/')) for name in package.namelist())
+          with open(__import__('os').environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(f'## APK {version}\n\nPruebas de servidor e interfaz aprobadas. APK firmada y manifiesto verificados.\n\nTamaño: {manifest["size"] / 1_000_000:.2f} MB\n\nSHA-256: `{manifest["sha256"]}`\n')
+          PY
+      - name: Guardar APK y manifiesto
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: rifa-android-release
+          path: |
+            artifacts/rifa-*.apk
+            artifacts/rifa-*.apk.sha256
+            public/updates/android.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Guardar capturas y resultados de interfaz
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: resultados-interfaz
+          path: |
+            artifacts/*.png
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Retirar firma del runner
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ['rifa-test.jks', 'signing.properties']:
+              (Path('signing') / name).unlink(missing_ok=True)
+          PY

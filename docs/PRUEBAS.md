@@ -7,7 +7,7 @@ npm run test:ui
 npm audit
 ```
 
-Las pruebas SQL ejecutan las funciones de la migración en PostgreSQL mediante PGlite. El motor local serializa consultas; la carrera real de red se comprueba también contra el servidor y Neon. Las pruebas de navegador interceptan la API y no cobran ni envían correo real. Capturas en `artifacts/`. La instalación en dos celulares físicos queda para la prueba del usuario; no hay dispositivos conectados a esta computadora.
+Las pruebas SQL ejecutan las funciones de la migración en PostgreSQL mediante PGlite. El motor local serializa consultas; la carrera real de red se comprueba también contra el servidor y Neon. Las pruebas de navegador interceptan la API y no cobran dinero real. Capturas en `artifacts/`. La instalación en dos celulares físicos queda para la prueba del usuario; no hay dispositivos conectados a esta computadora.
 
 ## Dos celulares
 
@@ -34,10 +34,30 @@ Usar cuentas de prueba oficiales antes de dinero real.
 - Vencimiento: concilia y deshabilita el checkout antes de liberar.
 - Pago tardío tras reasignación: crea incidencia sin quitar números al nuevo titular.
 
-## Fecha, correo y actualización
+## Fecha, administración y actualización
 
-- Crear una rifa a más de 72 horas y otra a menos, cerrando la anterior: reserva común frente a venta con pago.
+- Crear rifas con 0, 1, 3 y 365 días de anticipación; comprobar la fecha calculada y el paso a venta con pago.
+- Editar fecha y plazo: recalcula reservas comunes; no cambia precios acordados ni libera pagos en curso.
+- Nuevo límite pasado: pide confirmación y libera solamente impagos sin checkout.
 - Llegar al sorteo: cerrar ventas, conservar historia y conciliar cobros ya iniciados.
-- Omitir correo: comprobante solo dentro de la app.
-- Agregar correo: llega después de procesar la cola; fallo SMTP mantiene el pago y reintenta el envío.
+- Pagar sin preguntas de correo: comprobante dentro de la app, sin tareas de envío.
+- BORRAR revoca sesiones y oculta el perfil; conserva sus ventas y no permite nuevas atribuciones.
+- WhatsApp abre el teléfono y el texto del admin sin sustituirlos por un mensaje genérico.
+- Revisar grilla, selección, nombre completo, esferas y reserva en 393×852 y 320×480; modales también en 1280×900.
 - Actualizar APK con la misma firma y `versionCode` superior: conservar perfiles. No desinstalar para actualizar.
+
+## Actualizador Android
+
+- APK instalada con la versión más reciente: no aparece un modal de actualización.
+- Versión superior publicada: descarga automática, barra, porcentaje y MB; Actualizar no aparece antes de validar el archivo.
+- Descargar y cerrar la app: una descarga completa válida vuelve a ofrecer Actualizar al abrirla.
+- Cortar internet durante la descarga: muestra error y Reintentar; no instala archivos incompletos.
+- Permiso de instalaciones desconocidas denegado: permite volver a intentar desde Actualizar. Concederlo y volver abre el instalador.
+- Cancelar en el instalador conserva la descarga; instalar conserva perfil y sesiones.
+- Archivo con tamaño/hash incorrecto, paquete diferente, firma diferente o versión no superior: no se instala.
+- La APK compilada no contiene carpetas `assets/public/descargas/` ni `assets/public/updates/`.
+- El modal de actualización es obligatorio: sin X, Escape y Atrás no lo cierran; la app queda bloqueada y solo ofrece Reintentar o Actualizar según el estado.
+
+Las pruebas de interfaz simulan el puente nativo para comprobar el modal. El permiso del sistema y la instalación efectiva requieren un teléfono o emulador Android.
+
+Ejecutar las pruebas y la compilación en GitHub Actions, no en la PC. El workflow corre TypeScript/Vite, Vitest, Playwright y la compilación Android con la firma original. Consultar su resultado y descargar `rifa-android-release` para publicar la APK y su manifiesto juntos. La firma se restaura exclusivamente desde los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_SIGNING_PROPERTIES_BASE64`, sin incluirla en repositorio, capturas o artefactos.
